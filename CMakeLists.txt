@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.20)
+project(RealTimeWebRTCStreaming VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(BUILD_TESTING "Build unit tests" ON)
+
+# Including ASIO
+find_package(Threads REQUIRED)
+find_path(ASIO_INCLUDE_DIR asio.hpp HINTS /opt/homebrew/include /usr/local/include REQUIRED)
+
+add_library(asio_lib INTERFACE)
+add_library(asio::asio ALIAS asio_lib)
+
+target_compile_features(asio_lib INTERFACE cxx_std_20)
+target_compile_definitions(asio_lib INTERFACE ASIO_STANDALONE)
+target_include_directories(asio_lib INTERFACE ${ASIO_INCLUDE_DIR})
+target_link_libraries(asio_lib INTERFACE Threads::Threads)
+
+
+add_library(realtimewebrtcstreaming_core SHARED
+    src/network/udp_receiver.cpp
+)
+add_library(realtimewebrtcstreaming::core ALIAS realtimewebrtcstreaming_core)
+
+target_compile_features(realtimewebrtcstreaming_core PUBLIC cxx_std_20)
+target_include_directories(realtimewebrtcstreaming_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(realtimewebrtcstreaming_core PUBLIC asio::asio)
+
+add_executable(server_main apps/server_main.cpp)
+target_link_libraries(server_main PRIVATE
+    realtimewebrtcstreaming::core
+)
