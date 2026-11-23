@@ -21,6 +21,7 @@ target_link_libraries(asio_lib INTERFACE Threads::Threads)
 
 
 add_library(realtimewebrtcstreaming_core SHARED
+    src/rtp/rtp_parser.cpp
     src/network/udp_receiver.cpp
 )
 add_library(realtimewebrtcstreaming::core ALIAS realtimewebrtcstreaming_core)

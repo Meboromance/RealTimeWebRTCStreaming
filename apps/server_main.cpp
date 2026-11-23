@@ -9,7 +9,7 @@ int main()
     std::uint16_t port = 5001;
     std::size_t bufferSize = 2048;
 
-    UdpReceiver udp(io, port, bufferSize);
+    realtimewebrtcstreamer::UdpReceiver udp(io, port, bufferSize);
     
     udp.setCallback([](std::span<const std::byte> packet)
     {
