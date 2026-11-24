@@ -21,6 +21,7 @@ target_link_libraries(asio_lib INTERFACE Threads::Threads)
 
 
 add_library(realtimewebrtcstreaming_core SHARED
+    src/rtp/rtp_parser.cpp
     src/network/udp_receiver.cpp
 )
 add_library(realtimewebrtcstreaming::core ALIAS realtimewebrtcstreaming_core)
@@ -33,3 +34,16 @@ add_executable(server_main apps/server_main.cpp)
 target_link_libraries(server_main PRIVATE
     realtimewebrtcstreaming::core
 )
+
+include(FetchContent)
+
+if(BUILD_TESTING)
+    enable_testing()
+    FetchContent_Declare(
+        googletest
+        URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(googletest)
+    add_subdirectory(tests)
+endif()
