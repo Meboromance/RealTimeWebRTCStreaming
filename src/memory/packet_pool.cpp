@@ -5,6 +5,7 @@
 #include <numeric>
 #include <limits>
 #include <optional>
+#include <span>
 #include <stdexcept>
 
 namespace realtimewebrtcstreamer
@@ -83,5 +84,42 @@ namespace realtimewebrtcstreamer
         freeSlots_[tail_] = sl;
         tail_ = (tail_ + 1) % freeSlots_.size();
         count_++;
+    }
+
+    std::span<std::byte> PacketPool::getBuffer(PacketPool::SlotId id)
+    {
+        if(id >= slotBuffer_.size())
+            throw std::out_of_range("Slot id is incorrect");
+
+        if(slotBuffer_[id].state != SlotState::RECEIVING)
+            throw std::logic_error("Slot is not ready for writing");
+
+        return slotBuffer_[id].data;
+    }
+
+    void PacketPool::commit(PacketPool::SlotId id, std::size_t receivedSize)
+    {
+        if(id >= slotBuffer_.size())
+            throw std::out_of_range("Slot id is incorrect");
+
+        if(slotBuffer_[id].state != SlotState::RECEIVING)
+            throw std::logic_error("Slot is not ready for writing");
+
+        if (receivedSize > slotBuffer_[id].data.size_bytes())
+            throw std::out_of_range("It is too big packet size");
+
+        slotBuffer_[id].dataSize = receivedSize;
+        slotBuffer_[id].state = SlotState::QUEUED;
+    }
+
+    std::span<const std::byte> PacketPool::getPacket(PacketPool::SlotId id) const
+    {
+        if(id >= slotBuffer_.size())
+            throw std::out_of_range("Slot id is incorrect");
+
+        if(slotBuffer_[id].state != SlotState::QUEUED)
+            throw std::logic_error("Slot is not ready for reading");
+
+        return slotBuffer_[id].data.first(slotBuffer_[id].dataSize);
     }
 }

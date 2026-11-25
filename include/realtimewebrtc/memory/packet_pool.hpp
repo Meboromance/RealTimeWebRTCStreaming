@@ -4,6 +4,7 @@
 #include "realtimewebrtc/memory/slot_state.hpp"
 
 #include <optional>
+#include <span>
 #include <vector>
 #include <cstddef>
 
@@ -24,8 +25,12 @@ namespace realtimewebrtcstreamer
             std::optional<SlotId> acquire();
             void release(SlotId n);
 
+            std::span<std::byte> getBuffer(SlotId id);
+            void commit(SlotId id, std::size_t receivedSize);
+            std::span<const std::byte> getPacket(SlotId id) const;
+
         private:
-            std::size_t calculateBufferSize(std::size_t slotCapacity,
+            static std::size_t calculateBufferSize(std::size_t slotCapacity,
                  std::size_t maxDatagramSize);
 
         private:
