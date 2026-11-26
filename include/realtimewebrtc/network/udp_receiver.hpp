@@ -1,10 +1,9 @@
 #pragma once
 
+#include "realtimewebrtc/memory/packet_pool.hpp"
 #include <asio.hpp>
-#include <vector>
 #include <cstddef>
 #include <cstdint>
-#include <span>
 #include <functional>
 #include <exception>
 
@@ -13,23 +12,27 @@ namespace realtimewebrtcstreamer
     class UdpReceiver
     {
         public:
-            UdpReceiver(asio::io_context& io, const std::uint16_t port, std::size_t bufferSize); 
+            UdpReceiver(asio::io_context& io, const std::uint16_t port,
+                PacketPool& pool); 
             
             ~UdpReceiver();
             UdpReceiver(const UdpReceiver&) = delete;
             UdpReceiver& operator= (const UdpReceiver&) = delete;
+            UdpReceiver(UdpReceiver&&) = delete;
+            UdpReceiver& operator=(UdpReceiver&&) = delete;
 
             void start();
             void stop();
+            asio::awaitable<void> asyncStop();
 
-            using PacketCallback = std::function<void(std::span<const std::byte> packetData)>;
+            using PacketCallback = std::function<void(PacketPool::SlotId)>;
             void setCallback(PacketCallback pc);
 
             using CompletionCallback = std::function<void(std::exception_ptr)>;
             void setCompletionCallback(CompletionCallback cc);
 
-        private:
-            std::size_t validateBufferSize(std::size_t size);
+            using PoolExhaustedCallback = std::function<void()>;
+            void setPoolExhaustedCallback(PoolExhaustedCallback callback);
 
         private:
             asio::io_context& io_;
@@ -39,13 +42,13 @@ namespace realtimewebrtcstreamer
             asio::ip::udp::endpoint sender_;
             asio::awaitable<void> receiveLoop();
             
-            std::size_t maxBufferSize_ = 0;;
-            std::vector<std::byte> buffer_;
+            PacketPool& pool_;
             
             bool isWorking {false};
             bool started_ {false};
 
             PacketCallback onPacket_;
             CompletionCallback onCompletion_;
+            PoolExhaustedCallback onPoolExhausted_;
     };
 }
