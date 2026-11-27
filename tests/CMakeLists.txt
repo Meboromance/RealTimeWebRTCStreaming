@@ -16,6 +16,16 @@ target_link_libraries(Memory PRIVATE
     realtimewebrtcstreaming::core
 )
 
+add_executable(
+    UDP udp_receiver_test.cpp
+)
+
+target_link_libraries(UDP PRIVATE
+    GTest::gtest_main
+    realtimewebrtcstreaming::core
+)
+
 include(GoogleTest)
 gtest_discover_tests(RtpParserTest)
 gtest_discover_tests(Memory)
+gtest_discover_tests(UDP)

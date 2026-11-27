@@ -1,31 +1,25 @@
 #include "realtimewebrtc/network/udp_receiver.hpp"
+#include "realtimewebrtc/memory/packet_pool.hpp"
+#include "realtimewebrtc/network/slot_guard.hpp"
 
 #include <cstddef>
 #include <exception>
-#include <iostream>
-#include <limits>
 #include <asio/use_awaitable.hpp>
 #include <asio/redirect_error.hpp>
-#include <stdexcept>
 #include <utility>
+#include <stdexcept>
 
 namespace realtimewebrtcstreamer
 {
 
-    UdpReceiver::UdpReceiver(asio::io_context& io, const std::uint16_t port, size_t bufferSize) :
+    UdpReceiver::UdpReceiver(asio::io_context& io, const std::uint16_t port,
+         PacketPool& pool) :
         io_(io),
         port_(port),
         socket_(io_, 
             asio::ip::udp::endpoint(asio::ip::udp::v4(),
             port_)),
-        maxBufferSize_(validateBufferSize(bufferSize)),
-        buffer_(maxBufferSize_+1)
-    {
-        std::cout
-            << "Buffer size: " << buffer_.size()
-            << ", capacity: " << buffer_.capacity()
-            << '\n';
-    }
+        pool_(pool) {}
 
 
     UdpReceiver::~UdpReceiver()
@@ -59,11 +53,30 @@ namespace realtimewebrtcstreamer
 
         while (isWorking)
         {
+            auto optId = pool_.acquire();
+            if (!optId.has_value())
+            {
+                if (onPoolExhausted_)
+                    onPoolExhausted_();
+
+                optId = pool_.acquire();
+
+                if (!optId)
+                    throw std::runtime_error(
+                        "PacketPool exhausted: unable to reclaim a slot");
+            }
+
+            const PacketPool::SlotId id = optId.value();
+
+            SlotGuard guard(pool_, id);
+
+            auto buffer = pool_.getBuffer(id);
+
             std::size_t bytes = co_await socket_.async_receive_from(
-                asio::buffer(buffer_), 
-                sender_,
-                asio::redirect_error(asio::use_awaitable, ec));
-                
+            asio::buffer(buffer), 
+            sender_,
+            asio::redirect_error(asio::use_awaitable, ec));
+
             if (ec == asio::error::operation_aborted)
             {
                 stop();
@@ -75,13 +88,14 @@ namespace realtimewebrtcstreamer
                 throw asio::system_error(ec);
             }
 
-            if (bytes > maxBufferSize_)
-                continue;
-
-            std::span<const std::byte> packet(buffer_.data(), bytes);
+            pool_.commit(id, bytes);
 
             if (onPacket_)
-                onPacket_(packet);
+                onPacket_(id);
+            else
+                continue;
+                
+            guard.dismiss();
         }
 
         co_return;
@@ -107,11 +121,8 @@ namespace realtimewebrtcstreamer
         onCompletion_ = std::move(cc);
     }
 
-    size_t UdpReceiver::validateBufferSize(std::size_t size)
+    void UdpReceiver::setPoolExhaustedCallback(PoolExhaustedCallback pec)
     {
-        if (size == 0 || size == std::numeric_limits<std::size_t>::max())
-            throw std::invalid_argument("Invalid UDP buffer size");
-        
-        return size;
+        onPoolExhausted_ = std::move(pec);
     }
 }
