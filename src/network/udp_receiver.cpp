@@ -7,6 +7,7 @@
 #include <asio/use_awaitable.hpp>
 #include <asio/redirect_error.hpp>
 #include <utility>
+#include <stdexcept>
 
 namespace realtimewebrtcstreamer
 {
@@ -52,19 +53,17 @@ namespace realtimewebrtcstreamer
 
         while (isWorking)
         {
-
             auto optId = pool_.acquire();
             if (!optId.has_value())
             {
                 if (onPoolExhausted_)
                     onPoolExhausted_();
 
-                //setResponceForAquive
-
                 optId = pool_.acquire();
 
-                if (!optId.has_value())
-                    continue;
+                if (!optId)
+                    throw std::runtime_error(
+                        "PacketPool exhausted: unable to reclaim a slot");
             }
 
             const PacketPool::SlotId id = optId.value();

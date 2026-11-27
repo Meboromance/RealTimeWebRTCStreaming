@@ -1,19 +1,28 @@
 #include "realtimewebrtc/network/udp_receiver.hpp"
+#include "realtimewebrtc/memory/packet_pool.hpp"
 
 #include <chrono>
 #include <iostream>
+#include <string_view>
 
 int main()
 {
     asio::io_context io;
     std::uint16_t port = 5001;
-    std::size_t bufferSize = 2048;
+    realtimewebrtcstreamer::PacketPool pool(4,64);
 
-    realtimewebrtcstreamer::UdpReceiver udp(io, port, bufferSize);
+    realtimewebrtcstreamer::UdpReceiver udp(io, port, pool);
     
-    udp.setCallback([](std::span<const std::byte> packet)
+    udp.setCallback([&](realtimewebrtcstreamer::PacketPool::SlotId id)
     {
-        std::cout << "Packet received: " << packet.size() << " bytes\n";
+        auto t = pool.getPacket(id);
+        std::string_view message(
+            reinterpret_cast<const char*>(t.data()),t.size_bytes());
+
+        std::cout << "Received: " << message <<
+            " | Size: " << t.size_bytes() << " bytes\n";
+
+        pool.release(id);
     });
 
     udp.setCompletionCallback([](std::exception_ptr e)
@@ -35,7 +44,7 @@ int main()
 
     timer.async_wait([&udp](const asio::error_code& ec) {
         if (!ec) {
-            std::cout << "5 seconds elapsed. Stopping UDP receiver...\n";
+            std::cout << "15 seconds elapsed. Stopping UDP receiver...\n";
             udp.stop();
         }
     });

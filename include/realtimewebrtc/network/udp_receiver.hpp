@@ -1,6 +1,7 @@
 #pragma once
 
 #include "realtimewebrtc/memory/packet_pool.hpp"
+
 #include <asio.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -23,7 +24,7 @@ namespace realtimewebrtcstreamer
 
             void start();
             void stop();
-            asio::awaitable<void> asyncStop();
+            // asio::awaitable<void> asyncStop();
 
             using PacketCallback = std::function<void(PacketPool::SlotId)>;
             void setCallback(PacketCallback pc);
@@ -33,7 +34,7 @@ namespace realtimewebrtcstreamer
 
             using PoolExhaustedCallback = std::function<void()>;
             void setPoolExhaustedCallback(PoolExhaustedCallback callback);
-
+            
         private:
             asio::io_context& io_;
             const std::uint16_t port_ = 0;
@@ -50,5 +51,7 @@ namespace realtimewebrtcstreamer
             PacketCallback onPacket_;
             CompletionCallback onCompletion_;
             PoolExhaustedCallback onPoolExhausted_;
+
+            std::array<std::byte, 65536> discardBuffer_;
     };
 }
