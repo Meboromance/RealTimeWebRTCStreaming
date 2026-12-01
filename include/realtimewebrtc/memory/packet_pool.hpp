@@ -23,7 +23,7 @@ namespace realtimewebrtcstreamer
 
             using SlotId = std::size_t;
             std::optional<SlotId> acquire();
-            void release(SlotId n);
+            void release(SlotId n) noexcept;
 
             std::span<std::byte> getBuffer(SlotId id);
             void commit(SlotId id, std::size_t receivedSize);
