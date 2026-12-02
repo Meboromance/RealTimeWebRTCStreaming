@@ -6,16 +6,11 @@
 
 namespace realtimewebrtcstreamer
 {
-    enum struct JitterSlotStatus
-    {
-        WAITING,
-        PROCESSING
-    };
-
     struct JitterEntry
     {
-        JitterSlotStatus status;
-        std::uint16_t sequenceNum;
         PacketPool::SlotId id;
+        std::uint16_t sequenceNumber;
+        std::uint32_t timestamp;
+        bool marker;
     };
 }

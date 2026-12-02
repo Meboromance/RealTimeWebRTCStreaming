@@ -1,35 +1,55 @@
 #pragma once
 
+#include "realtimewebrtc/buffering/frame_handle.hpp"
 #include "realtimewebrtc/memory/packet_pool.hpp"
-#include "realtimewebrtc/buffering/jitter_slot.hpp"
+#include "realtimewebrtc/buffering/jitter_entry.hpp"
 
+#include <functional>
 #include <vector>
 #include <cstddef>
+#include <optional>
+#include <cstdint> 
 #include <optional>
 
 namespace realtimewebrtcstreamer 
 {
     class JitterBuffer
     {
+        static constexpr std::size_t MaxPacketsPerFrame = 20;
+
         public:
             JitterBuffer(std::size_t capacity, PacketPool& pool);
+            ~JitterBuffer() noexcept;
+
             JitterBuffer(const JitterBuffer&) = delete;
             JitterBuffer& operator= (const JitterBuffer&) = delete;
             JitterBuffer(JitterBuffer&&) = delete;
             JitterBuffer& operator= (JitterBuffer&&) = delete;
 
-            void push(std::uint16_t sequence, PacketPool::SlotId id);
+            void push(JitterEntry entry);
+            void reset() noexcept;
 
-            std::optional<PacketPool::SlotId> pop();
-
-            void reset();
+            using FrameCallback = std::function<void(FrameHandle<MaxPacketsPerFrame>)>;
+            void setFrameCallback(FrameCallback callback);
 
         private:
-            std::vector<JitterEntry> entries_;
+            void discardFrame(std::uint16_t currentSequence);
+            void extractFrameSlots();
+
+            [[nodiscard]]
+            bool isFrameComplete() const noexcept;
+            void advanceContiguousSequence() noexcept;
+
+        private:
+            std::vector<std::optional<JitterEntry>> entries_;
+            std::vector<PacketPool::SlotId> frameSlots_;
             PacketPool& pool_;
 
-            std::optional<std::uint16_t> expectedSequence_;
-            std::uint16_t frameStartSequence_ {0};
-            std::uint16_t frameEndSequence_ {0};
+            std::optional<std::uint16_t> nextMissingSequence_;
+            std::uint16_t frameStartSequence_ {};
+            std::optional<std::uint16_t> frameEndSequence_;
+
+            bool startupSynchronized_ {false};
+            FrameCallback onFrameReady_;
     };
 }
