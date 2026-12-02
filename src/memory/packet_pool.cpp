@@ -123,4 +123,9 @@ namespace realtimewebrtcstreamer
 
         return slotBuffer_[id].data.first(slotBuffer_[id].dataSize);
     }
+
+    size_t PacketPool::available() const noexcept
+    {
+        return count_;
+    }
 }

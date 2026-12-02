@@ -29,6 +29,9 @@ namespace realtimewebrtcstreamer
             void commit(SlotId id, std::size_t receivedSize);
             std::span<const std::byte> getPacket(SlotId id) const;
 
+            [[nodiscard]]
+            size_t available() const noexcept;
+
         private:
             static std::size_t calculateBufferSize(std::size_t slotCapacity,
                  std::size_t maxDatagramSize);

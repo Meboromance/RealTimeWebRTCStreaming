@@ -137,7 +137,6 @@ namespace realtimewebrtcstreamer
             return false;
 
         const auto timestamp = entries_[startIndex]->timestamp;
-
         std::uint16_t seq = frameStartSequence_;
 
         while (true)
