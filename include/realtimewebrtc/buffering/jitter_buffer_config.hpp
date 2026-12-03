@@ -7,6 +7,6 @@ namespace realtimewebrtcstreamer {
     struct JitterBufferConfig
     {
         std::size_t reorderWindowPackets {5};
-        std::chrono::milliseconds maxReorederDelay {5};
+        std::chrono::milliseconds maxReorderDelay {5};
     };
 }

@@ -1,9 +1,12 @@
 #pragma once
 
 #include "realtimewebrtc/buffering/frame_handle.hpp"
+#include "realtimewebrtc/buffering/jitter_buffer_config.hpp"
+#include "realtimewebrtc/buffering/missing_packet.hpp"
 #include "realtimewebrtc/memory/packet_pool.hpp"
 #include "realtimewebrtc/buffering/jitter_entry.hpp"
 
+#include <chrono>
 #include <functional>
 #include <vector>
 #include <cstddef>
@@ -18,7 +21,7 @@ namespace realtimewebrtcstreamer
         static constexpr std::size_t MaxPacketsPerFrame = 20;
 
         public:
-            JitterBuffer(std::size_t capacity, PacketPool& pool);
+            JitterBuffer(std::size_t capacity, PacketPool& pool, JitterBufferConfig config);
             ~JitterBuffer() noexcept;
 
             JitterBuffer(const JitterBuffer&) = delete;
@@ -40,14 +43,30 @@ namespace realtimewebrtcstreamer
             bool isFrameComplete() const noexcept;
             void advanceContiguousSequence() noexcept;
 
+            void registerMissing(std::uint16_t sequence, std::chrono::steady_clock::time_point now);
+            void resolveMissing(std::uint16_t sequence);
+            [[nodiscard]]
+            std::optional<std::chrono::steady_clock::time_point> nextDeadline() const noexcept;
+            std::vector<MissingPacket>::iterator findMissingPacket(std::uint16_t sequence);
+
+            void detectMissing(std::uint16_t sequence, std::chrono::steady_clock::time_point now);
+
+            void synchronize(JitterEntry entry);
+            [[nodiscard]]
+            bool acceptPacket(JitterEntry entry);
+
         private:
             std::vector<std::optional<JitterEntry>> entries_;
             std::vector<PacketPool::SlotId> frameSlots_;
+            std::vector<MissingPacket> missingPackets_;
+
             PacketPool& pool_;
+            JitterBufferConfig config_;
 
             std::optional<std::uint16_t> nextMissingSequence_;
             std::uint16_t frameStartSequence_ {};
             std::optional<std::uint16_t> frameEndSequence_;
+            std::optional<std::uint16_t> highestReceivedSequence_;
 
             bool startupSynchronized_ {false};
             FrameCallback onFrameReady_;
