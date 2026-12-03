@@ -45,15 +45,16 @@ namespace realtimewebrtcstreamer
 
             void registerMissing(std::uint16_t sequence, std::chrono::steady_clock::time_point now);
             void resolveMissing(std::uint16_t sequence);
+
             [[nodiscard]]
             std::optional<std::chrono::steady_clock::time_point> nextDeadline() const noexcept;
             std::vector<MissingPacket>::iterator findMissingPacket(std::uint16_t sequence);
-
             void detectMissing(std::uint16_t sequence, std::chrono::steady_clock::time_point now);
 
             void synchronize(JitterEntry entry);
             [[nodiscard]]
             bool acceptPacket(JitterEntry entry);
+            void deliverFrame();
 
         private:
             std::vector<std::optional<JitterEntry>> entries_;

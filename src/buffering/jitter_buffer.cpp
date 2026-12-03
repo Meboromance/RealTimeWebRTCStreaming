@@ -52,18 +52,7 @@ namespace realtimewebrtcstreamer
         if (frameEndSequence_ && nextMissingSequence_ && isFrameComplete() &&
             static_cast<std::uint16_t>(*frameEndSequence_ + 1) == *nextMissingSequence_)
         {
-            const auto endIndex = *frameEndSequence_ % entries_.size();
-            const auto timestamp = entries_[endIndex]->timestamp;
-
-            extractFrameSlots();
-
-            FrameHandle<MaxPacketsPerFrame> frame(pool_, frameSlots_, timestamp);
-            
-            frameStartSequence_ = static_cast<std::uint16_t>(*frameEndSequence_ + 1);
-            frameEndSequence_.reset();
-
-            if (onFrameReady_)
-                onFrameReady_(std::move(frame));
+            deliverFrame();
         }
     }
 
@@ -290,6 +279,22 @@ namespace realtimewebrtcstreamer
         }
         entries_[index] = entry;
         return true;
+    }
+
+    void JitterBuffer::deliverFrame()
+    {
+        const auto endIndex = *frameEndSequence_ % entries_.size();
+        const auto timestamp = entries_[endIndex]->timestamp;
+
+        extractFrameSlots();
+
+        FrameHandle<MaxPacketsPerFrame> frame(pool_, frameSlots_, timestamp);
+        
+        frameStartSequence_ = static_cast<std::uint16_t>(*frameEndSequence_ + 1);
+        frameEndSequence_.reset();
+
+        if (onFrameReady_)
+            onFrameReady_(std::move(frame));
     }
 }
 
