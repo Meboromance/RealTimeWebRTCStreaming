@@ -37,10 +37,11 @@ namespace realtimewebrtcstreamer
 
         private:
             void discardFrame(std::uint32_t timestamp);
-            void extractFrameSlots(std::uint16_t endSequence);
+            void extractFrameSlots(std::uint16_t startSequence, std::uint16_t endSequence);
+            void processFrames();
 
             [[nodiscard]]
-            bool isFrameComplete(std::uint16_t sequence) const noexcept;
+            bool isFrameComplete(std::uint16_t startSequence, std::uint16_t endSequence) const noexcept;
             void advanceContiguousSequence() noexcept;
 
             void registerMissing(std::uint16_t sequence, std::chrono::steady_clock::time_point now);
@@ -54,8 +55,8 @@ namespace realtimewebrtcstreamer
             void synchronize(JitterEntry entry);
             [[nodiscard]]
             bool acceptPacket(JitterEntry entry);
-            void deliverFrame(std::uint16_t endSequence);
-            std::optional<std::uint16_t> findFrameEnd() const noexcept;
+            void deliverFrame(std::uint16_t startSequence, std::uint16_t endSequence);
+            std::optional<std::uint16_t> findFrameEnd(std::uint16_t startSequence) const noexcept;
 
         private:
             std::vector<std::optional<JitterEntry>> entries_;
