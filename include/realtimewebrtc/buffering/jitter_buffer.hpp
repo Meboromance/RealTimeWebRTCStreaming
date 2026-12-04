@@ -36,11 +36,11 @@ namespace realtimewebrtcstreamer
             void setFrameCallback(FrameCallback callback);
 
         private:
-            void discardFrame(std::uint16_t currentSequence);
-            void extractFrameSlots();
+            void discardFrame(std::uint32_t timestamp);
+            void extractFrameSlots(std::uint16_t endSequence);
 
             [[nodiscard]]
-            bool isFrameComplete() const noexcept;
+            bool isFrameComplete(std::uint16_t sequence) const noexcept;
             void advanceContiguousSequence() noexcept;
 
             void registerMissing(std::uint16_t sequence, std::chrono::steady_clock::time_point now);
@@ -54,7 +54,8 @@ namespace realtimewebrtcstreamer
             void synchronize(JitterEntry entry);
             [[nodiscard]]
             bool acceptPacket(JitterEntry entry);
-            void deliverFrame();
+            void deliverFrame(std::uint16_t endSequence);
+            std::optional<std::uint16_t> findFrameEnd() const noexcept;
 
         private:
             std::vector<std::optional<JitterEntry>> entries_;
@@ -66,10 +67,11 @@ namespace realtimewebrtcstreamer
 
             std::optional<std::uint16_t> nextMissingSequence_;
             std::uint16_t frameStartSequence_ {};
-            std::optional<std::uint16_t> frameEndSequence_;
             std::optional<std::uint16_t> highestReceivedSequence_;
+            std::optional<std::uint32_t> discardingTimestamp_;
 
             bool startupSynchronized_ {false};
+            bool awaitingNextFrame_ {false};
             FrameCallback onFrameReady_;
     };
 }
