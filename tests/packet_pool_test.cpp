@@ -197,7 +197,7 @@ TEST(Memory, DoubleRelease)
 
     pool.release(*id);
 
-    EXPECT_THROW(pool.release(*id), std::logic_error);
+    EXPECT_DEATH(pool.release(*id), "");
 }
 
 TEST(Memory, InvalidSlotId)
@@ -210,7 +210,7 @@ TEST(Memory, InvalidSlotId)
     EXPECT_THROW(pool.getPacket(invalidId), std::out_of_range);
     EXPECT_THROW(pool.commit(invalidId, 10), std::out_of_range);
 
-    EXPECT_THROW(pool.release(invalidId), std::invalid_argument);
+    EXPECT_DEATH(pool.release(invalidId), "");
 }
 
 TEST(Memory, CommitPacket)

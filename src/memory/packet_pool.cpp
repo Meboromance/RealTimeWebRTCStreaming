@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <exception>
 
 namespace realtimewebrtcstreamer
 {
@@ -65,17 +66,17 @@ namespace realtimewebrtcstreamer
         return slotId;
     }
 
-    void PacketPool::release(PacketPool::SlotId sl)
+    void PacketPool::release(PacketPool::SlotId sl) noexcept
     {
         if (sl >= freeSlots_.size())
-            throw std::invalid_argument("Slot id is incorrect.");
+            std::terminate();
 
         if (slotBuffer_[sl].state == SlotState::FREE)
-            throw std::logic_error("Double release: slot is already FREE");
+            std::terminate();
 
         if (count_ >= freeSlots_.size())
         {
-            throw std::logic_error("PacketPool invariant violated: free-list overflow.");
+            std::terminate();
         }
 
         slotBuffer_[sl].state = SlotState::FREE;
@@ -121,5 +122,10 @@ namespace realtimewebrtcstreamer
             throw std::logic_error("Slot is not ready for reading");
 
         return slotBuffer_[id].data.first(slotBuffer_[id].dataSize);
+    }
+
+    size_t PacketPool::available() const noexcept
+    {
+        return count_;
     }
 }
