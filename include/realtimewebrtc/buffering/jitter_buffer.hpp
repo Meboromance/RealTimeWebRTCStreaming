@@ -1,6 +1,6 @@
 #pragma once
 
-#include "realtimewebrtc/buffering/JitterBufferStats.hpp"
+#include "realtimewebrtc/buffering/jitter_buffer_stats.hpp"
 #include "realtimewebrtc/buffering/frame_handle.hpp"
 #include "realtimewebrtc/buffering/jitter_buffer_config.hpp"
 #include "realtimewebrtc/buffering/missing_packet.hpp"
