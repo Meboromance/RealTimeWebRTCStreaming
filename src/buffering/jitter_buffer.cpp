@@ -1,4 +1,5 @@
 #include "realtimewebrtc/buffering/jitter_buffer.hpp"
+#include "realtimewebrtc/buffering/JitterBufferStats.hpp"
 #include "realtimewebrtc/buffering/frame_handle.hpp"
 #include "realtimewebrtc/buffering/jitter_buffer_config.hpp"
 #include "realtimewebrtc/buffering/jitter_entry.hpp"
@@ -50,6 +51,8 @@ namespace realtimewebrtcstreamer
         frameStartSequence_ = 0;
         startupSynchronized_ = false;
         awaitingNextFrame_ = false;
+
+        stats_ = {};
     }
 
     void JitterBuffer::setFrameCallback(JitterBuffer::FrameCallback callback)
@@ -59,6 +62,8 @@ namespace realtimewebrtcstreamer
     
     void JitterBuffer::push(JitterEntry ent)
     {
+        stats_.receivedPackets++;
+
         if (!startupSynchronized_)
         {
             synchronize(ent);
@@ -69,6 +74,7 @@ namespace realtimewebrtcstreamer
         {
             if (discardingTimestamp_ == ent.timestamp)
             {
+                stats_.droppedPackets++;
                 pool_.release(ent.id);
                 return;
             }
@@ -93,7 +99,7 @@ namespace realtimewebrtcstreamer
             advanceContiguousSequence();
         }
 
-        processFrames();
+        processFrames(now);
     }
 
     void JitterBuffer::advanceContiguousSequence() noexcept
@@ -123,6 +129,7 @@ namespace realtimewebrtcstreamer
             {
                 if (packet->timestamp == timestamp)
                 {
+                    stats_.droppedPackets++;
                     pool_.release(packet->id);
                     packet.reset();
                 }
@@ -289,6 +296,7 @@ namespace realtimewebrtcstreamer
     void JitterBuffer::synchronize(JitterEntry entry)
     {
         pool_.release(entry.id);
+        stats_.droppedPackets++;
 
         if (entry.marker)
         {
@@ -308,6 +316,7 @@ namespace realtimewebrtcstreamer
             
         if (distance >= entries_.size() || discardingTimestamp_ == entry.timestamp)
         {
+            stats_.droppedPackets++;
             pool_.release(entry.id);
             return false;
         }
@@ -315,6 +324,7 @@ namespace realtimewebrtcstreamer
         const std::size_t index = entry.sequenceNumber % entries_.size();
         if (entries_[index].has_value())
         {
+            stats_.droppedPackets++;
             pool_.release(entry.id);
             return false;
         }
@@ -332,6 +342,8 @@ namespace realtimewebrtcstreamer
         FrameHandle<MaxPacketsPerFrame> frame(pool_, frameSlots_, timestamp);
         
         frameStartSequence_ = static_cast<std::uint16_t>(endSequence + 1);
+
+        stats_.deliveredFrames++;
 
         if (onFrameReady_)
             onFrameReady_(std::move(frame));
@@ -365,7 +377,7 @@ namespace realtimewebrtcstreamer
         return std::nullopt;
     }
 
-    void JitterBuffer::processFrames()
+    void JitterBuffer::processFrames(std::chrono::steady_clock::time_point now)
     {
         const auto endSequence = findFrameEnd(frameStartSequence_);
 
@@ -374,6 +386,7 @@ namespace realtimewebrtcstreamer
             && static_cast<uint16_t>(*endSequence + 1) == *nextMissingSequence_)
         {
             deliverFrame(frameStartSequence_, *endSequence);
+            
             return;
         }
 
@@ -404,19 +417,69 @@ namespace realtimewebrtcstreamer
             }
         }
 
-        if (!nextFrameStart)
-            return;
-
-        auto nextFrameEnd = findFrameEnd(*nextFrameStart);
-
-        if (nextFrameStart && nextFrameEnd && 
-            isFrameComplete(*nextFrameStart, *nextFrameEnd))
+        if (nextFrameStart)
         {
+            auto nextFrameEnd = findFrameEnd(*nextFrameStart);
+            if (nextFrameEnd && isFrameComplete(*nextFrameStart,
+                *nextFrameEnd))
+            {
+                stats_.droppedFramesNewerFrame++;
+                discardFrame(*currentTimestamp);
+                deliverFrame(*nextFrameStart, *nextFrameEnd);
+                
+                return;
+            }
+        }
+
+        if (isReorderWindowExceeded() && currentTimestamp)
+        {
+            stats_.droppedFramesWindow++;
             discardFrame(*currentTimestamp);
-            deliverFrame(*nextFrameStart, *nextFrameEnd);
             return;
         }
 
+        if (currentTimestamp)
+        {
+            const auto deadline = nextDeadline();
+
+            if (deadline && now >= *deadline)
+            {
+                stats_.droppedFramesTimeout++;
+                discardFrame(*currentTimestamp);
+                return;
+            }
+        }
+    }
+
+    bool JitterBuffer::isReorderWindowExceeded() const noexcept
+    {
+        if (missingPackets_.empty())
+            return false;
+
+        if (!highestReceivedSequence_)
+            return false;
+
+        for (auto& packet: missingPackets_)
+        {
+            auto sequence = packet.sequenceNumber;
+            const auto distance = static_cast<std::uint16_t>
+                (*highestReceivedSequence_ - sequence);
+
+            if (distance >= config_.reorderWindowPackets)
+                return true;
+        }
+
+        return false;
+    }
+
+    void JitterBuffer::expire(std::chrono::steady_clock::time_point now)
+    {
+        processFrames(now);
+    }
+
+    JitterBufferStats JitterBuffer::stats() const noexcept
+    {
+        return stats_;
     }
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "realtimewebrtc/buffering/JitterBufferStats.hpp"
 #include "realtimewebrtc/buffering/frame_handle.hpp"
 #include "realtimewebrtc/buffering/jitter_buffer_config.hpp"
 #include "realtimewebrtc/buffering/missing_packet.hpp"
@@ -11,8 +12,7 @@
 #include <vector>
 #include <cstddef>
 #include <optional>
-#include <cstdint> 
-#include <optional>
+#include <cstdint>
 
 namespace realtimewebrtcstreamer 
 {
@@ -35,28 +35,36 @@ namespace realtimewebrtcstreamer
             using FrameCallback = std::function<void(FrameHandle<MaxPacketsPerFrame>)>;
             void setFrameCallback(FrameCallback callback);
 
+            [[nodiscard]]
+            std::optional<std::chrono::steady_clock::time_point> nextDeadline() const noexcept;
+            void expire(std::chrono::steady_clock::time_point now);
+
+            [[nodiscard]]
+            JitterBufferStats stats() const noexcept;
+
         private:
             void discardFrame(std::uint32_t timestamp);
+
+            [[nodiscard]]
+            bool acceptPacket(JitterEntry entry);
             void extractFrameSlots(std::uint16_t startSequence, std::uint16_t endSequence);
-            void processFrames();
+            void synchronize(JitterEntry entry);
 
             [[nodiscard]]
             bool isFrameComplete(std::uint16_t startSequence, std::uint16_t endSequence) const noexcept;
             void advanceContiguousSequence() noexcept;
+            std::optional<std::uint16_t> findFrameEnd(std::uint16_t startSequence) const noexcept;
 
+            std::vector<MissingPacket>::iterator findMissingPacket(std::uint16_t sequence);
+            void detectMissing(std::uint16_t sequence, std::chrono::steady_clock::time_point now);
             void registerMissing(std::uint16_t sequence, std::chrono::steady_clock::time_point now);
             void resolveMissing(std::uint16_t sequence);
 
-            [[nodiscard]]
-            std::optional<std::chrono::steady_clock::time_point> nextDeadline() const noexcept;
-            std::vector<MissingPacket>::iterator findMissingPacket(std::uint16_t sequence);
-            void detectMissing(std::uint16_t sequence, std::chrono::steady_clock::time_point now);
-
-            void synchronize(JitterEntry entry);
-            [[nodiscard]]
-            bool acceptPacket(JitterEntry entry);
+            void processFrames(std::chrono::steady_clock::time_point now);
             void deliverFrame(std::uint16_t startSequence, std::uint16_t endSequence);
-            std::optional<std::uint16_t> findFrameEnd(std::uint16_t startSequence) const noexcept;
+
+            [[nodiscard]]
+            bool isReorderWindowExceeded() const noexcept;
 
         private:
             std::vector<std::optional<JitterEntry>> entries_;
@@ -74,5 +82,7 @@ namespace realtimewebrtcstreamer
             bool startupSynchronized_ {false};
             bool awaitingNextFrame_ {false};
             FrameCallback onFrameReady_;
+
+            JitterBufferStats stats_;
     };
 }
