@@ -43,20 +43,14 @@ namespace realtimewebrtcstreamer
             JitterBufferStats stats() const noexcept;
 
         private:
-            void discardFrame(std::uint32_t timestamp);
-
             [[nodiscard]]
             bool acceptPacket(JitterEntry entry);
             void extractFrameSlots(std::uint16_t startSequence, std::uint16_t endSequence);
             void synchronize(JitterEntry entry);
 
-            [[nodiscard]]
-            bool isFrameComplete(std::uint16_t startSequence, std::uint16_t endSequence) const noexcept;
-            void advanceContiguousSequence() noexcept;
-            std::optional<std::uint16_t> findFrameEnd(std::uint16_t startSequence) const noexcept;
-
             void processFrames(std::chrono::steady_clock::time_point now);
             void deliverFrame(std::uint16_t startSequence, std::uint16_t endSequence);
+            void discardFrame(std::uint32_t timestamp);
 
         private:
             std::vector<std::optional<JitterEntry>> entries_;

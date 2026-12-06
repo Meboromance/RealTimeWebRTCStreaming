@@ -4,6 +4,7 @@
 #include "realtimewebrtc/buffering/jitter_entry.hpp"
 #include "realtimewebrtc/buffering/missing_packet_tracker.hpp"
 #include "realtimewebrtc/memory/packet_pool.hpp"
+#include "realtimewebrtc/buffering/frame_scanner.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -93,27 +94,11 @@ namespace realtimewebrtcstreamer
 
         if (ent.sequenceNumber == nextMissingSequence_)
         {
-            advanceContiguousSequence();
+            nextMissingSequence_ = frame_scanner::advanceContiguousSequence(entries_,
+                *nextMissingSequence_);
         }
 
         processFrames(now);
-    }
-
-    void JitterBuffer::advanceContiguousSequence() noexcept
-    {
-        for (std::size_t i = 0; i < entries_.size(); ++i)
-        {
-            const auto seq = nextMissingSequence_.value();
-            const auto index = seq % entries_.size();
-
-            if (!entries_[index] ||
-                entries_[index]->sequenceNumber != seq)
-            {
-                return;
-            }
-
-            nextMissingSequence_ = static_cast<std::uint16_t>(seq + 1);
-        }
     }
 
     void JitterBuffer::discardFrame(std::uint32_t timestamp)
@@ -148,7 +133,8 @@ namespace realtimewebrtcstreamer
             frameStartSequence_ = sequence;
             nextMissingSequence_ = sequence;
             awaitingNextFrame_ = false;
-            advanceContiguousSequence();
+            nextMissingSequence_ = frame_scanner::advanceContiguousSequence(
+                entries_, *nextMissingSequence_);
 
             missingTracker_.pruneBefore(oldStart, sequence);
 
@@ -171,36 +157,6 @@ namespace realtimewebrtcstreamer
                 frameSlots_.push_back(entries_[idx]->id);
                 entries_[idx].reset();
             }
-            seq = static_cast<std::uint16_t>(seq + 1);
-        }
-    }
-
-    bool JitterBuffer::isFrameComplete(std::uint16_t startSequence, std::uint16_t endSequence) const noexcept
-    {
-        const auto startIndex =
-            startSequence % entries_.size();
-
-        if (!entries_[startIndex])
-            return false;
-
-        const auto timestamp = entries_[startIndex]->timestamp;
-        std::uint16_t seq = startSequence;
-
-        while (true)
-        {
-            const auto index = seq % entries_.size();
-            const auto& entry = entries_[index];
-
-            if (!entry ||
-                entry->sequenceNumber != seq ||
-                entry->timestamp != timestamp)
-            {
-                return false;
-            }
-
-            if (seq == endSequence)
-                return true;
-
             seq = static_cast<std::uint16_t>(seq + 1);
         }
     }
@@ -261,40 +217,14 @@ namespace realtimewebrtcstreamer
             onFrameReady_(std::move(frame));
     }
 
-    std::optional<std::uint16_t> JitterBuffer::findFrameEnd(std::uint16_t startSequence) const noexcept
-    {
-        std::optional<std::uint32_t> frameTimestamp;
-
-        for (std::size_t offset = 0; offset < entries_.size(); ++offset)
-        {
-            const auto sequence = static_cast<std::uint16_t>(
-                startSequence + offset);
-
-            const auto index = sequence % entries_.size();
-            const auto& packet = entries_[index];
-
-            if (!packet.has_value())
-                continue;
-
-            if (!frameTimestamp.has_value())
-                frameTimestamp = packet->timestamp;
-
-            if (packet->timestamp != *frameTimestamp)
-                return std::nullopt;
-
-            if (packet->marker)
-                return sequence;
-        }
-
-        return std::nullopt;
-    }
-
     void JitterBuffer::processFrames(std::chrono::steady_clock::time_point now)
     {
-        const auto endSequence = findFrameEnd(frameStartSequence_);
+        const auto endSequence = frame_scanner::findFrameEnd(entries_, 
+            frameStartSequence_);
 
         if(endSequence && nextMissingSequence_ && 
-            isFrameComplete(frameStartSequence_, *endSequence)
+            frame_scanner::isFrameComplete(entries_, 
+                frameStartSequence_, *endSequence)
             && static_cast<uint16_t>(*endSequence + 1) == *nextMissingSequence_)
         {
             deliverFrame(frameStartSequence_, *endSequence);
@@ -302,62 +232,39 @@ namespace realtimewebrtcstreamer
             return;
         }
 
-        std::optional<std::uint16_t> nextFrameStart;
-        std::optional<std::uint32_t> currentTimestamp;
+        const auto frameResult = frame_scanner::findNextFrameStart(
+            entries_, frameStartSequence_);
 
-        for (std::size_t offset = 0; offset < entries_.size(); ++offset)
+        if (frameResult.nextFrameStart)
         {
-            const auto sequence = static_cast<std::uint16_t>(
-                frameStartSequence_ + offset);
-
-            const auto index = sequence % entries_.size();
-            const auto& packet = entries_[index];
-
-            if (!packet)
-                continue;
-
-            if (!currentTimestamp)
-            {
-                currentTimestamp = packet->timestamp;
-                continue;
-            }
-
-            if (packet->timestamp != *currentTimestamp)
-            {
-                nextFrameStart = sequence;
-                break;
-            }
-        }
-
-        if (nextFrameStart)
-        {
-            auto nextFrameEnd = findFrameEnd(*nextFrameStart);
-            if (nextFrameEnd && isFrameComplete(*nextFrameStart,
-                *nextFrameEnd))
+            auto nextFrameEnd = frame_scanner::findFrameEnd(
+                entries_, *frameResult.nextFrameStart);
+            if (nextFrameEnd && frame_scanner::isFrameComplete(entries_,
+                *frameResult.nextFrameStart, *nextFrameEnd))
             {
                 stats_.droppedFramesNewerFrame++;
-                discardFrame(*currentTimestamp);
-                deliverFrame(*nextFrameStart, *nextFrameEnd);
+                discardFrame(*frameResult.currentTimestamp);
+                deliverFrame(*frameResult.nextFrameStart, *nextFrameEnd);
                 
                 return;
             }
         }
 
-        if (missingTracker_.isReorderWindowExceeded() && currentTimestamp)
+        if (missingTracker_.isReorderWindowExceeded() && frameResult.currentTimestamp)
         {
             stats_.droppedFramesWindow++;
-            discardFrame(*currentTimestamp);
+            discardFrame(*frameResult.currentTimestamp);
             return;
         }
 
-        if (currentTimestamp)
+        if (frameResult.currentTimestamp)
         {
             const auto deadline = nextDeadline();
 
             if (deadline && now >= *deadline)
             {
                 stats_.droppedFramesTimeout++;
-                discardFrame(*currentTimestamp);
+                discardFrame(*frameResult.currentTimestamp);
                 return;
             }
         }
