@@ -25,6 +25,7 @@ add_library(realtimewebrtcstreaming_core SHARED
     src/network/udp_receiver.cpp
     src/memory/packet_pool.cpp
     src/buffering/jitter_buffer.cpp
+    src/buffering/missing_packet_tracker.cpp
 )
 add_library(realtimewebrtcstreaming::core ALIAS realtimewebrtcstreaming_core)
 

@@ -2,7 +2,7 @@
 #include "realtimewebrtc/buffering/frame_handle.hpp"
 #include "realtimewebrtc/buffering/jitter_buffer_config.hpp"
 #include "realtimewebrtc/buffering/jitter_entry.hpp"
-#include "realtimewebrtc/buffering/missing_packet.hpp"
+#include "realtimewebrtc/buffering/missing_packet_tracker.hpp"
 #include "realtimewebrtc/memory/packet_pool.hpp"
 
 #include <chrono>
@@ -10,19 +10,18 @@
 #include <cstdint>
 #include <optional>
 #include <vector>
-#include <algorithm>
 
 namespace realtimewebrtcstreamer 
 {
     JitterBuffer::JitterBuffer(std::size_t capacity, PacketPool& pool, JitterBufferConfig config):
         entries_(capacity),
         pool_(pool),
-        config_(config)
+        config_(config),
+        missingTracker_(capacity, config)
     {
         if (capacity == 0 || capacity > MaxPacketsPerFrame)
             throw std::invalid_argument("Invalid JitterBuffer capacity");
         frameSlots_.reserve(capacity);
-        missingPackets_.reserve(capacity);
     }
 
     JitterBuffer::~JitterBuffer() noexcept
@@ -41,11 +40,10 @@ namespace realtimewebrtcstreamer
             }    
         }
         frameSlots_.clear();
-        missingPackets_.clear();
+        missingTracker_.reset();
 
-        nextMissingSequence_.reset();
-        highestReceivedSequence_.reset();
         discardingTimestamp_.reset();
+        nextMissingSequence_.reset();
 
         frameStartSequence_ = 0;
         startupSynchronized_ = false;
@@ -80,8 +78,8 @@ namespace realtimewebrtcstreamer
 
             frameStartSequence_ = ent.sequenceNumber;
             nextMissingSequence_ = ent.sequenceNumber;
-            highestReceivedSequence_ =
-                static_cast<std::uint16_t>(ent.sequenceNumber - 1);
+            missingTracker_.setHighestReceivedSequence(
+                static_cast<std::uint16_t>(ent.sequenceNumber - 1));
 
             awaitingNextFrame_ = false;
         }
@@ -90,8 +88,8 @@ namespace realtimewebrtcstreamer
             return;
 
         const auto now = std::chrono::steady_clock::now();
-        detectMissing(ent.sequenceNumber, now);
-        resolveMissing(ent.sequenceNumber);
+        missingTracker_.detectMissing(ent.sequenceNumber, now);
+        missingTracker_.resolveMissing(ent.sequenceNumber);
 
         if (ent.sequenceNumber == nextMissingSequence_)
         {
@@ -152,22 +150,13 @@ namespace realtimewebrtcstreamer
             awaitingNextFrame_ = false;
             advanceContiguousSequence();
 
-            std::erase_if(missingPackets_, [oldStart, sequence](const MissingPacket& missing)
-            {
-                const auto missingOffset = static_cast<std::uint16_t>(
-                    missing.sequenceNumber - oldStart);
-
-                const auto nextFrameOffset = static_cast<std::uint16_t>(
-                    sequence - oldStart);
-
-                return missingOffset < nextFrameOffset;
-            });
+            missingTracker_.pruneBefore(oldStart, sequence);
 
             return;
         }
         awaitingNextFrame_ = true;
         nextMissingSequence_.reset();
-        missingPackets_.clear();
+        missingTracker_.clearMissing();
     }
 
     void JitterBuffer::extractFrameSlots(std::uint16_t startSequence, std::uint16_t endSequence)
@@ -216,82 +205,6 @@ namespace realtimewebrtcstreamer
         }
     }
 
-    void JitterBuffer::registerMissing(std::uint16_t sequence,
-        std::chrono::steady_clock::time_point now)
-    {
-        if (missingPackets_.size() >= entries_.size())
-            return;
-
-        auto it = findMissingPacket(sequence);
-
-        if (it != missingPackets_.end())
-        {
-            return;
-        }
-
-        MissingPacket packet{
-            .sequenceNumber = sequence,
-            .detectedAt = now
-        };
-
-        missingPackets_.push_back(packet);
-    }
-
-    void JitterBuffer::resolveMissing(std::uint16_t sequence)
-    {
-        auto it = findMissingPacket(sequence);
-
-        if (it == missingPackets_.end())
-        {
-            return;
-        }
-
-        missingPackets_.erase(it);
-    }
-
-    std::optional<std::chrono::steady_clock::time_point> JitterBuffer::nextDeadline() const noexcept
-    {
-        if (missingPackets_.size() == 0)
-            return std::nullopt;
-
-        MissingPacket packet = missingPackets_.back();
-
-        for (auto& t : missingPackets_)
-        {
-            if (packet.detectedAt > t.detectedAt)
-                packet = t;
-        }
-
-        return packet.detectedAt + config_.maxReorderDelay;
-    }
-
-    std::vector<MissingPacket>::iterator JitterBuffer::findMissingPacket(uint16_t sequence)
-    {
-        return std::ranges::find(missingPackets_, sequence,
-            &MissingPacket::sequenceNumber);
-    }    
-
-    void JitterBuffer::detectMissing(std::uint16_t receivedSequence,
-        std::chrono::steady_clock::time_point now)
-    {
-        if (!highestReceivedSequence_.has_value())   
-            return;
-
-        const auto distance = static_cast<std::uint16_t>(
-            receivedSequence - *highestReceivedSequence_);
-
-        if (distance == 0 || distance > entries_.size())
-            return;
-
-        for (uint16_t i = 1; i < distance; i++)
-        {
-            uint16_t seq = *highestReceivedSequence_ + i;
-            registerMissing(seq, now);
-        }
-
-        highestReceivedSequence_ = receivedSequence;
-    }       
-
     void JitterBuffer::synchronize(JitterEntry entry)
     {
         pool_.release(entry.id);
@@ -304,7 +217,7 @@ namespace realtimewebrtcstreamer
                 (entry.sequenceNumber + 1);
             frameStartSequence_ = nextSequence;
             nextMissingSequence_ = nextSequence;
-            highestReceivedSequence_ = entry.sequenceNumber;
+            missingTracker_.setHighestReceivedSequence(entry.sequenceNumber);
         }
     }
 
@@ -430,7 +343,7 @@ namespace realtimewebrtcstreamer
             }
         }
 
-        if (isReorderWindowExceeded() && currentTimestamp)
+        if (missingTracker_.isReorderWindowExceeded() && currentTimestamp)
         {
             stats_.droppedFramesWindow++;
             discardFrame(*currentTimestamp);
@@ -450,30 +363,14 @@ namespace realtimewebrtcstreamer
         }
     }
 
-    bool JitterBuffer::isReorderWindowExceeded() const noexcept
-    {
-        if (missingPackets_.empty())
-            return false;
-
-        if (!highestReceivedSequence_)
-            return false;
-
-        for (auto& packet: missingPackets_)
-        {
-            auto sequence = packet.sequenceNumber;
-            const auto distance = static_cast<std::uint16_t>
-                (*highestReceivedSequence_ - sequence);
-
-            if (distance >= config_.reorderWindowPackets)
-                return true;
-        }
-
-        return false;
-    }
-
     void JitterBuffer::expire(std::chrono::steady_clock::time_point now)
     {
         processFrames(now);
+    }
+
+    std::optional<std::chrono::steady_clock::time_point> JitterBuffer::nextDeadline() const noexcept
+    {
+        return missingTracker_.nextDeadline();
     }
 
     JitterBufferStats JitterBuffer::stats() const noexcept
@@ -481,4 +378,3 @@ namespace realtimewebrtcstreamer
         return stats_;
     }
 }
-
