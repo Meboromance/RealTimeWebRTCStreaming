@@ -4,6 +4,13 @@
 
 namespace realtimewebrtcstreamer
 {
+    struct FuState
+    {
+        bool inProgress = false;
+        std::uint16_t lastSequence = 0;
+        std::uint8_t nalHeader = 0;
+    };
+
     class H264Depacketizer final : public IDepacketizer
     {
         public:
@@ -16,7 +23,7 @@ namespace realtimewebrtcstreamer
             [[nodiscard]]
             DepacketizeStatus depacketize(const FrameHandle<MaxPacketsPerFrame>& frame,
                 const PacketPool& pool, AccessUnit& output) const noexcept override;
-                
+
         private:
             static DepacketizeStatus parseSingleNal(
                 std::span<const std::byte> payload,AccessUnit& output) noexcept;
@@ -25,6 +32,6 @@ namespace realtimewebrtcstreamer
                 std::span<const std::byte> payload,AccessUnit& output) noexcept;
 
             static DepacketizeStatus parseFuA(std::span<const std::byte> payload,
-                AccessUnit& output,bool& fuInProgress) noexcept;
+                std::uint16_t sequence, AccessUnit& output, FuState& state) noexcept;
     };
 }

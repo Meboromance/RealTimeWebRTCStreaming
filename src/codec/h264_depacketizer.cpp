@@ -82,7 +82,7 @@ namespace realtimewebrtcstreamer
     }
 
     DepacketizeStatus H264Depacketizer::parseFuA(std::span<const std::byte> payload,
-        AccessUnit& output,bool& fuInProgress) noexcept
+        std::uint16_t sequence, AccessUnit& output, FuState& state) noexcept
     {
         if (payload.size() < 3)
             return DepacketizeStatus::InvalidCodecPayload;
@@ -90,56 +90,88 @@ namespace realtimewebrtcstreamer
         const auto indicator = readByte(payload[0]);
         const auto header = readByte(payload[1]);
 
+        constexpr std::uint8_t ForbiddenBit = 0x80;
+        constexpr std::uint8_t FuReservedBit = 0x20;
+
+        if ((indicator & ForbiddenBit) != 0 ||
+            (header & FuReservedBit) != 0)
+        {
+            return DepacketizeStatus::InvalidCodecPayload;
+        }
+
         const bool start = (header & FuStartBit) != 0;
         const bool end = (header & FuEndBit) != 0;
 
         const auto originalNalType = header & NalTypeMask;
 
-        if (originalNalType == 0 || originalNalType >= 24 || (start && end))
+        if (originalNalType < 1 ||
+            originalNalType > 23 ||
+            (start && end))
+        {
             return DepacketizeStatus::InvalidCodecPayload;
+        }
 
-        if (output.fragmentCount >= MaxNalFragments)
-            return DepacketizeStatus::CapacityExceeded;
-
-        const auto fragmentPayload = payload.subspan(2);
+        const auto reconstructedHeader =
+            static_cast<std::uint8_t>(
+                (indicator & 0xE0) | originalNalType);
 
         if (start)
         {
-            if (fuInProgress || output.nalCount >= MaxNalUnits)
+            if (state.inProgress)
                 return DepacketizeStatus::InvalidCodecPayload;
+
+            if (output.nalCount >= MaxNalUnits ||
+                output.fragmentCount >= MaxNalFragments)
+            {
+                return DepacketizeStatus::CapacityExceeded;
+            }
 
             auto& nal = output.nalUnits[output.nalCount++];
 
             nal.firstFragment = output.fragmentCount;
             nal.fragmentCount = 0;
-
-            nal.reconstructedHeader = std::byte{
-                static_cast<std::uint8_t>(
-                    (indicator & 0xE0) | originalNalType)
-            };
-
+            nal.reconstructedHeader = std::byte{reconstructedHeader};
             nal.hasReconstructedHeader = true;
 
-            fuInProgress = true;
+            state.inProgress = true;
+            state.nalHeader = reconstructedHeader;
+            state.lastSequence = sequence;
         }
-        else if (!fuInProgress)
+        else
         {
-            return DepacketizeStatus::InvalidCodecPayload;
+            if (!state.inProgress)
+                return DepacketizeStatus::InvalidCodecPayload;
+
+            const auto expectedSequence =
+                static_cast<std::uint16_t>(state.lastSequence + 1);
+
+            if (sequence != expectedSequence)
+                return DepacketizeStatus::InvalidCodecPayload;
+
+            if (reconstructedHeader != state.nalHeader)
+                return DepacketizeStatus::InvalidCodecPayload;
+
+            if (output.fragmentCount >= MaxNalFragments)
+                return DepacketizeStatus::CapacityExceeded;
+
+            state.lastSequence = sequence;
         }
 
         auto& nal = output.nalUnits[output.nalCount - 1];
 
-        output.fragments[output.fragmentCount++].bytes = fragmentPayload;
+        output.fragments[output.fragmentCount++].bytes =
+            payload.subspan(2);
+
         ++nal.fragmentCount;
 
         if (end)
-            fuInProgress = false;
+            state.inProgress = false;
 
         return DepacketizeStatus::Success;
     }
 
     DepacketizeStatus H264Depacketizer::depacketize(const FrameHandle<MaxPacketsPerFrame>& frame,
-        const PacketPool& pool,AccessUnit& output) const noexcept
+        const PacketPool& pool, AccessUnit& output) const noexcept
     {
         output.codec = CodecId::Unknown;
         output.timestamp = 0;
@@ -152,13 +184,14 @@ namespace realtimewebrtcstreamer
             output.timestamp = 0;
             output.nalCount = 0;
             output.fragmentCount = 0;
+
             return status;
         };
 
         if (frame.slots().empty())
             return fail(DepacketizeStatus::InvalidCodecPayload);
 
-        bool fuInProgress = false;
+        FuState fuState{};
 
         for (const auto slotId : frame.slots())
         {
@@ -175,27 +208,37 @@ namespace realtimewebrtcstreamer
             if (payload.empty())
                 return fail(DepacketizeStatus::InvalidCodecPayload);
 
-            const auto nalType = readByte(payload[0]) & NalTypeMask;
+            const auto nalHeader = readByte(payload[0]);
+
+            if ((nalHeader & 0x80) != 0)
+                return fail(DepacketizeStatus::InvalidCodecPayload);
+
+            const auto nalType = nalHeader & NalTypeMask;
 
             DepacketizeStatus status;
 
             if (nalType >= 1 && nalType <= 23)
             {
-                if (fuInProgress)
+                // Cannot process a new NAL while FU-A is incomplete.
+                if (fuState.inProgress)
                     return fail(DepacketizeStatus::InvalidCodecPayload);
 
                 status = parseSingleNal(payload, output);
             }
             else if (nalType == StapAType)
             {
-                if (fuInProgress)
+                if (fuState.inProgress)
                     return fail(DepacketizeStatus::InvalidCodecPayload);
 
                 status = parseStapA(payload, output);
             }
             else if (nalType == FuAType)
             {
-                status = parseFuA(payload, output, fuInProgress);
+                status = parseFuA(
+                    payload,
+                    parsed->sequenceNumber,
+                    output,
+                    fuState);
             }
             else
             {
@@ -206,7 +249,7 @@ namespace realtimewebrtcstreamer
                 return fail(status);
         }
 
-        if (fuInProgress)
+        if (fuState.inProgress)
             return fail(DepacketizeStatus::InvalidCodecPayload);
 
         output.codec = CodecId::H264;

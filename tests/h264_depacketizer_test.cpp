@@ -288,3 +288,113 @@ TEST(Depacketizer, FrameHandleOwnsPackets)
 
     EXPECT_EQ(ctx.pool.available(), initialAvailable);
 }
+
+TEST(Depacketizer, FuASequenceGap)
+{
+    TestContext ctx;
+
+    const auto id1 = ctx.addPacket(
+        100, {0x7C, 0x85, 0xAA});
+
+    const auto id2 = ctx.addPacket(
+        102, {0x7C, 0x45, 0xBB});
+
+    const std::array slots{id1, id2};
+
+    Frame frame(ctx.pool, slots, Timestamp);
+
+    EXPECT_EQ(ctx.depacketizer.depacketize(frame, ctx.pool, ctx.output),
+        DepacketizeStatus::InvalidCodecPayload);
+
+    EXPECT_EQ(ctx.output.nalCount, 0);
+}
+
+TEST(H264DepacketizerTest, FuAHeaderMismatch)
+{
+    TestContext ctx;
+
+    const auto id1 = ctx.addPacket(
+        100, {0x7C, 0x85, 0xAA});
+
+    // Original NAL type changed: 5 -> 1
+    const auto id2 = ctx.addPacket(
+        101, {0x7C, 0x41, 0xBB});
+
+    const std::array slots{id1, id2};
+
+    Frame frame(ctx.pool, slots, Timestamp);
+
+    EXPECT_EQ(ctx.depacketizer.depacketize(frame, ctx.pool, ctx.output),
+        DepacketizeStatus::InvalidCodecPayload);
+}
+
+TEST(H264DepacketizerTest, FuASequenceWraparound)
+{
+    TestContext ctx;
+
+    const auto id1 = ctx.addPacket(
+        65535, {0x7C, 0x85, 0xAA});
+
+    const auto id2 = ctx.addPacket(
+        0, {0x7C, 0x45, 0xBB});
+
+    const std::array slots{id1, id2};
+
+    Frame frame(ctx.pool, slots, Timestamp);
+
+    ASSERT_EQ(ctx.depacketizer.depacketize(frame, ctx.pool, ctx.output),
+        DepacketizeStatus::Success);
+
+    EXPECT_EQ(collectNal(ctx.output, 0),
+        (std::vector<std::uint8_t>{0x65, 0xAA, 0xBB}));
+}
+
+TEST(H264DepacketizerTest, ForbiddenBit)
+{
+    TestContext ctx;
+
+    const auto id = ctx.addPacket(
+        100, {0xE5, 0xAA});
+
+    const std::array slots{id};
+
+    Frame frame(ctx.pool, slots, Timestamp);
+
+    EXPECT_EQ(ctx.depacketizer.depacketize(frame, ctx.pool, ctx.output),
+        DepacketizeStatus::InvalidCodecPayload);
+}
+
+TEST(H264DepacketizerTest, InvalidStapALength)
+{
+    TestContext ctx;
+
+    const auto id = ctx.addPacket(
+        100,
+        {
+            0x78,
+            0x00, 0x05,
+            0x67, 0xAA
+        });
+
+    const std::array slots{id};
+
+    Frame frame(ctx.pool, slots, Timestamp);
+
+    EXPECT_EQ(ctx.depacketizer.depacketize(frame, ctx.pool, ctx.output),
+        DepacketizeStatus::InvalidCodecPayload);
+}
+
+TEST(H264DepacketizerTest, FuAReservedBit)
+{
+    TestContext ctx;
+
+    const auto id = ctx.addPacket(
+        100, {0x7C, 0xA5, 0xAA});
+
+    const std::array slots{id};
+
+    Frame frame(ctx.pool, slots, Timestamp);
+
+    EXPECT_EQ(ctx.depacketizer.depacketize(frame, ctx.pool, ctx.output),
+        DepacketizeStatus::InvalidCodecPayload);
+}
