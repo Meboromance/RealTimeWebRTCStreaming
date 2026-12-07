@@ -43,9 +43,19 @@ target_link_libraries(Jitter PRIVATE
     realtimewebrtcstreaming::core
 )
 
+add_executable(Depacketizer
+    h264_depacketizer_test.cpp
+)
+
+target_link_libraries(Depacketizer PRIVATE
+    GTest::gtest_main
+    realtimewebrtcstreaming::core
+)
+
 include(GoogleTest)
 gtest_discover_tests(RtpParserTest)
 gtest_discover_tests(Memory)
 gtest_discover_tests(UDP)
 gtest_discover_tests(F_H)
 gtest_discover_tests(Jitter)
+gtest_discover_tests(Depacketizer)
