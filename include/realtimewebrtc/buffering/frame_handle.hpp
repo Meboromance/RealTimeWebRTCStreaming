@@ -8,7 +8,6 @@
 #include <stdexcept>
 #include <algorithm>
 #include <cstdint>
-#include <utility>
 
 namespace realtimewebrtcstreamer
 {

@@ -27,6 +27,7 @@ add_library(realtimewebrtcstreaming_core SHARED
     src/buffering/jitter_buffer.cpp
     src/buffering/missing_packet_tracker.cpp
     src/buffering/frame_scanner.cpp
+    src/codec/h264_depacketizer.cpp
 )
 add_library(realtimewebrtcstreaming::core ALIAS realtimewebrtcstreaming_core)
 
