@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
-project(RealTimeWebRTCStreaming VERSION 0.1.0 LANGUAGES CXX)
+project(RealTimeWebRTCStreaming VERSION 0.7.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(BUILD_TESTING "Build unit tests" ON)
+include(FetchContent)
 
 # Including ASIO
 find_package(Threads REQUIRED)
@@ -19,6 +20,16 @@ target_compile_definitions(asio_lib INTERFACE ASIO_STANDALONE)
 target_include_directories(asio_lib INTERFACE ${ASIO_INCLUDE_DIR})
 target_link_libraries(asio_lib INTERFACE Threads::Threads)
 
+set(NO_EXAMPLES ON)
+set(NO_TESTS ON)
+set(PREFER_SYSTEM_LIB OFF)
+
+FetchContent_Declare(
+    libdatachannel
+    GIT_REPOSITORY https://github.com/paullouisageneau/libdatachannel.git
+    GIT_TAG v0.25.0
+)
+FetchContent_MakeAvailable(libdatachannel)
 
 add_library(realtimewebrtcstreaming_core SHARED
     src/rtp/rtp_parser.cpp
@@ -33,14 +44,14 @@ add_library(realtimewebrtcstreaming::core ALIAS realtimewebrtcstreaming_core)
 
 target_compile_features(realtimewebrtcstreaming_core PUBLIC cxx_std_20)
 target_include_directories(realtimewebrtcstreaming_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(realtimewebrtcstreaming_core PUBLIC asio::asio)
+target_link_libraries(realtimewebrtcstreaming_core PUBLIC
+    asio::asio
+)
 
 add_executable(server_main apps/server_main.cpp)
 target_link_libraries(server_main PRIVATE
     realtimewebrtcstreaming::core
 )
-
-include(FetchContent)
 
 if(BUILD_TESTING)
     enable_testing()
