@@ -56,6 +56,7 @@ target_link_libraries(server_main PRIVATE
 add_library(realtimewebrtcstreaming_webrtc SHARED 
     src/webrtc/webrtc_transport.cpp
     src/webrtc/webrtc_session.cpp
+    src/webrtc/session_manager.cpp
 )
 add_library(realtimewebrtcstreaming::webrtc ALIAS realtimewebrtcstreaming_webrtc)
 

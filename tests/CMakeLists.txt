@@ -54,6 +54,7 @@ target_link_libraries(Depacketizer PRIVATE
 
 add_executable(Session
     webrtc/webrtc_session.cpp
+    webrtc/session_manager_test.cpp
 )
 
 target_link_libraries(Session PRIVATE
