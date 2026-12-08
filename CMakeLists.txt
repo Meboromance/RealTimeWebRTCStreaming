@@ -53,6 +53,18 @@ target_link_libraries(server_main PRIVATE
     realtimewebrtcstreaming::core
 )
 
+add_library(realtimewebrtcstreaming_webrtc SHARED 
+    src/webrtc/webrtc_transport.cpp
+    src/webrtc/webrtc_session.cpp
+)
+add_library(realtimewebrtcstreaming::webrtc ALIAS realtimewebrtcstreaming_webrtc)
+
+target_compile_features(realtimewebrtcstreaming_webrtc PUBLIC cxx_std_20)
+target_include_directories(realtimewebrtcstreaming_webrtc PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(realtimewebrtcstreaming_webrtc PRIVATE
+    LibDataChannel::LibDataChannel
+)
+
 if(BUILD_TESTING)
     enable_testing()
     FetchContent_Declare(

@@ -52,6 +52,16 @@ target_link_libraries(Depacketizer PRIVATE
     realtimewebrtcstreaming::core
 )
 
+add_executable(Session
+    webrtc/webrtc_session.cpp
+)
+
+target_link_libraries(Session PRIVATE
+    GTest::gtest_main
+    realtimewebrtcstreaming::webrtc
+    LibDataChannel::LibDataChannel
+)
+
 include(GoogleTest)
 gtest_discover_tests(RtpParserTest)
 gtest_discover_tests(Memory)
@@ -59,3 +69,4 @@ gtest_discover_tests(UDP)
 gtest_discover_tests(F_H)
 gtest_discover_tests(Jitter)
 gtest_discover_tests(Depacketizer)
+gtest_discover_tests(Session)
